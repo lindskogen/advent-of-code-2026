@@ -10,8 +10,58 @@ pub layer Input.Text(move text: str): Input {
     fn text() -> str { text.clone() }
 }
 
-pub fn input_lines() -> Vec<str> needs { Input } {
-    Input.text().trim().lines()
+// Zig-style tokenizers: they walk `text` and yield the (start, end) bounds of each token, so
+// `text[start..end]` is a borrowed slice. Nothing is allocated, and empty tokens are skipped.
+//
+//     let text = aoc2026.Input.text()
+//     for t in aoc2026.lines(text) { let line = text[t.0..t.1] }
+
+// Each non-empty line (splits on `\n` and `\r`).
+pub struct Lines { text: view str, at: u64 }
+
+pub fn lines(text: str) -> Lines from { text } {
+    Lines { text, at: 0 }
+}
+
+impl std.Iter<(u64, u64)> for Lines {
+    fn next(mut s: Lines) -> Option<(u64, u64)> {
+        let bytes: [u8] = s.text
+        let start = s.at
+        while start < bytes.len() && is_line_break(bytes[start]) {
+            start = start + 1
+        }
+        if start >= bytes.len() {
+            return .None
+        }
+        let end = start
+        while end < bytes.len() && !is_line_break(bytes[end]) {
+            end = end + 1
+        }
+        s.at = end
+        .Some((start, end))
+    }
+}
+
+fn is_line_break(b: u8) -> bool {
+    b == 10 || b == 13
+}
+
+// Each run of non-whitespace (splits on spaces, tabs and line breaks).
+pub struct Words { text: view str, at: u64 }
+
+pub fn words(text: str) -> Words from { text } {
+    Words { text, at: 0 }
+}
+
+impl std.Iter<(u64, u64)> for Words {
+    fn next(mut s: Words) -> Option<(u64, u64)> {
+        let t = std.text.next_word(s.text, s.at)
+        if t.0 >= t.1 {
+            return .None
+        }
+        s.at = t.1
+        .Some(t)
+    }
 }
 
 // Reads `input` from the current folder, or `<day>/input` when run from the project root.
@@ -25,4 +75,33 @@ pub fn read_input(day: str) -> str needs { std.sys.Fs } fails { std.sys.IoError,
 
 pub fn print_answers<A: std.Show, B: std.Show>(part1: A, part2: B) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("part 1: $part1\npart 2: $part2\n")?
+}
+
+test "lines skips blank lines and handles \r\n and a missing final newline" {
+    let text = "a b\r\n\n\ncd\r\nef"
+    let got: Vec<str> = []
+    for t in lines(text) {
+        got.push(text[t.0..t.1].clone())
+    }
+    assert got == ["a b", "cd", "ef"]
+}
+
+test "words splits on any whitespace" {
+    let text = "  3   4\n\t5\n"
+    let got: Vec<str> = []
+    for t in words(text) {
+        got.push(text[t.0..t.1].clone())
+    }
+    assert got == ["3", "4", "5"]
+}
+
+test "empty input yields no tokens" {
+    let n: u64 = 0
+    for _ in lines("\n\n") {
+        n = n + 1
+    }
+    for _ in words("   ") {
+        n = n + 1
+    }
+    assert n == 0
 }
