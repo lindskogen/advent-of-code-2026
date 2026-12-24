@@ -1,0 +1,38 @@
+namespace aoc2026.day00
+
+// cd day00 && blood run aoc2026.day00.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let text = aoc2026.read_input("day00")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    let total = 0
+    for line in aoc2026.input_lines() {
+        total = total + std.num.parse_i64(line.trim())?
+    }
+    total
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    0
+}
+
+const EXAMPLE: str = r#"1
+2
+3
+"#
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part1()? == 6
+    }
+}
+
+test "part 2 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part2()? == 0
+    }
+}

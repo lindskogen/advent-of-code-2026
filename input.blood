@@ -1,0 +1,28 @@
+namespace aoc2026
+
+// The puzzle input, supplied as an effect instead of read from disk.
+pub service Input {
+    fn text() -> str;
+}
+
+// Provides a fixed string as the puzzle input: an example in tests, the real input in a day's `main`.
+pub layer Input.Text(move text: str): Input {
+    fn text() -> str { text.clone() }
+}
+
+pub fn input_lines() -> Vec<str> needs { Input } {
+    Input.text().trim().lines()
+}
+
+// Reads `input` from the current folder, or `<day>/input` when run from the project root.
+pub fn read_input(day: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists("input")? {
+        std.sys.Fs.read_text("input")?
+    } else {
+        std.sys.Fs.read_text("$day/input")?
+    }
+}
+
+pub fn print_answers<A: std.Show, B: std.Show>(part1: A, part2: B) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("part 1: $part1\npart 2: $part2\n")?
+}
