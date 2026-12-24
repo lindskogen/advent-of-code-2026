@@ -1,0 +1,92 @@
+namespace aoc2026.day01
+
+// cd day01 && blood run aoc2026.day01.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let text = aoc2026.read_input("day01")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    let map = Map.new<i64, i64>()
+    for line in aoc2026.input_lines() {
+        let n = std.num.parse_i64(line.trim())?
+        if map.lookup(n) is .Some(count) {
+            map.insert(n, count + 1)
+        } else {
+            map.insert(n, 0)
+        }
+    }
+
+    // keys sorted by count, most frequent first
+    let entries = map.entries()
+    entries.sort_by { a, b => b.1.cmp(a.1) }
+    let sorted_keys = [entry.0 for entry in entries]
+
+    let product = 1
+
+    for key in sorted_keys[0..3] {
+        product *= key
+    }
+    product
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+     let map = Map.new<i64, i64>()
+    for line in aoc2026.input_lines() {
+        let n = std.num.parse_i64(line.trim())?
+        if map.lookup(n) is .Some(count) {
+            map.insert(n, count + 1)
+        } else {
+            map.insert(n, 0)
+        }
+    }
+
+    // keys sorted by count, least frequent first
+    let entries = map.entries()
+    entries.sort_by { a, b => a.1.cmp(b.1) }
+    let sorted_keys = [entry.0 for entry in entries]
+
+    let product = 1
+
+    for key in sorted_keys[0..3] {
+        product *= key
+    }
+    product
+}
+
+const EXAMPLE: str = r#"57
+57
+55
+57
+76
+78
+57
+45
+43
+78
+43
+76
+43
+78
+57
+45
+57
+76
+43
+43
+76
+"#
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part1()? == 186276
+    }
+}
+
+test "part 2 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part2()? == 193050
+    }
+}
