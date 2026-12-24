@@ -9,9 +9,10 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.M
 }
 
 pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
-    let map = Map.new<i64, i64>()
-    for line in aoc2026.input_lines() {
-        let n = std.num.parse_i64(line.trim())?
+    let map = Map.with_capacity<i64, i64>(1024)
+    let text = aoc2026.Input.text()
+    for t in aoc2026.lines(text) {
+        let n = std.num.parse_i64(text[t.0..t.1])?
         if map.lookup(n) is .Some(count) {
             map.insert(n, count + 1)
         } else {
@@ -19,23 +20,26 @@ pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflo
         }
     }
 
-    // keys sorted by count, most frequent first
-    let entries = map.entries()
-    entries.sort_by { a, b => b.1.cmp(a.1) }
-    let sorted_keys = [entry.0 for entry in entries]
+    // keep only the three most frequent (key, count) pairs while walking the map once
+    let keys = map.keys_view()
+    let counts = map.values_view()
+    let top = Vec.with_capacity<(i64, i64)>(3)
+    for i in 0..keys.len() {
+        top.insert_top_k((keys[i], counts[i]), 3) { a, b => a.1 > b.1 }
+    }
 
     let product = 1
-
-    for key in sorted_keys[0..3] {
-        product *= key
+    for pair in top {
+        product *= pair.0
     }
     product
 }
 
 pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
-     let map = Map.new<i64, i64>()
-    for line in aoc2026.input_lines() {
-        let n = std.num.parse_i64(line.trim())?
+     let map = Map.with_capacity<i64, i64>(1024)
+    let text = aoc2026.Input.text()
+    for t in aoc2026.lines(text) {
+        let n = std.num.parse_i64(text[t.0..t.1])?
         if map.lookup(n) is .Some(count) {
             map.insert(n, count + 1)
         } else {
@@ -43,15 +47,17 @@ pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflo
         }
     }
 
-    // keys sorted by count, least frequent first
-    let entries = map.entries()
-    entries.sort_by { a, b => a.1.cmp(b.1) }
-    let sorted_keys = [entry.0 for entry in entries]
+    // keep only the three least frequent (key, count) pairs while walking the map once
+    let keys = map.keys_view()
+    let counts = map.values_view()
+    let top = Vec.with_capacity<(i64, i64)>(3)
+    for i in 0..keys.len() {
+        top.insert_top_k((keys[i], counts[i]), 3) { a, b => a.1 < b.1 }
+    }
 
     let product = 1
-
-    for key in sorted_keys[0..3] {
-        product *= key
+    for pair in top {
+        product *= pair.0
     }
     product
 }
