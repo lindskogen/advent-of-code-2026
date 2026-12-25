@@ -36,7 +36,7 @@ pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflo
 }
 
 pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
-     let map = Map.with_capacity<i64, i64>(1024)
+    let map = Map.with_capacity<i64, i64>(1024)
     let text = aoc2026.Input.text()
     for t in aoc2026.lines(text) {
         let n = std.num.parse_i64(text[t.0..t.1])?
