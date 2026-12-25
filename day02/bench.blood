@@ -1,0 +1,39 @@
+namespace aoc2026.day02
+
+// blood bench -k day02
+// Benchmarks can't declare `needs` or read files, and puzzle inputs stay out of
+// the repo, so the benches use a made-up input: 910 pseudo-random colour letters
+// (the size of a real input), the same on every run.
+fn bench_input() -> str {
+    let colours = "roygbv"
+    let s = ""
+    let x: u64 = 12345
+    for _ in 0..910 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let k = (x >> 33) % 6
+        s.push(colours[k..k + 1])
+    }
+    s
+}
+
+pub fn bench_part1(mut b: std.perf.Bencher) -> u64 {
+    let input = bench_input()
+    let acc: u64 = 0
+    while b.step() {
+        provide { aoc2026.Input.Text(input.clone()) } {
+            acc = acc.wrapping_add(part1().to_u64())
+        }
+    }
+    acc
+}
+
+pub fn bench_part2(mut b: std.perf.Bencher) -> u64 {
+    let input = bench_input()
+    let acc: u64 = 0
+    while b.step() {
+        provide { aoc2026.Input.Text(input.clone()) } {
+            acc = acc.wrapping_add(part2().to_u64())
+        }
+    }
+    acc
+}
