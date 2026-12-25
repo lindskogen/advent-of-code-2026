@@ -1,0 +1,150 @@
+namespace aoc2026.day02
+
+// cd day02 && blood run aoc2026.day02.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound } {
+    let text = aoc2026.read_input("day02")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    let waypoints = "roygbvroygbv"
+    let text = aoc2026.Input.text()
+    let steps = 0
+    let pos = 0
+    for i in 0..text.len() {
+        let t = text[i..i + 1]
+        match t {
+            "r" |
+            "o" |
+            "y" |
+            "g" |
+            "b" |
+            "v" => {
+                let new_indx = waypoints.find_from(t, pos+1)? // pos is where findIndex should start
+                steps += (new_indx - pos).to_i64()
+                pos = new_indx % 6
+            }
+            _ => {}
+        }
+    }
+    steps
+}
+
+
+fn distance(a: str, b: str) -> i64 fails { std.NotFound } {
+    let waypoints = "roygbvroygbv"
+    let a_i = waypoints.find_from(a, 0)?
+    let b_i = waypoints.find_from(b, a_i + 1)?
+
+    (b_i - a_i).to_i64()
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    let map = Map.with_capacity<str, i64>(6)
+    let text = aoc2026.Input.text()
+    for i in 0..text.len() {
+        let t = text[i..i + 1]
+        if t == "\n" {
+            continue
+        }
+        if map.lookup(t) is .Some(count) {
+            map.insert(t.clone(), count + 1)
+        } else {
+            map.insert(t.clone(), 1)
+        }
+    }
+
+    let total = 0
+
+    
+    let not_used = Set.new<str>()
+    let letters = map.keys_view()
+    for i in 0..letters.len() {
+        not_used.insert(letters[i].clone())
+    }
+    let l1 = "r"
+    not_used.remove(l1)
+
+    let step_size = distance(l1, l1)?
+
+    let count = map.get(l1)? // todo: can we assert this should never fail?
+
+    total += 6 * (count - 1) + step_size
+
+    while !not_used.is_empty() {
+        // find letter furthest from l1
+        let max_result: Option<str> = .None
+        let max_dist = 0
+        for l2 in not_used.items_view() {
+            if distance(l1, l2)? > max_dist {
+                max_result = .Some(l2.clone())
+                max_dist = distance(l1, l2)?
+            }
+        }
+         if max_result is .Some(l2) {
+            not_used.remove(l2)
+            l1 = l2
+            let step_size = max_dist
+            let count = map.get(l1)? // todo: can we assert this should never fail?
+
+            total += 6 * (count - 1) + step_size
+        } else {
+            // todo: invalid, assert never happens
+        }
+        
+    }
+
+
+
+
+    // algorithm:
+    // l1 = "r"
+    // loop: count all and put them next, find next letter l2 furthest from l1, assign l1 = l2
+    // dont actually move letters around, just multiply and sum
+
+    total
+}
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text("roygbv") } {
+        assert part1()? == 11
+    }
+}
+
+test "part 1 example 2" {
+    provide { aoc2026.Input.Text("vbgyor") } {
+        assert part1()? == 30
+    }
+}
+
+test "part 1 example 3" {
+    provide { aoc2026.Input.Text("vvvvvv") } {
+        assert part1()? == 35
+    }
+}
+
+test "part 2 example 1" {
+    provide { aoc2026.Input.Text("rybryb") } {
+        assert part2()? == 32
+    }
+}
+
+test "part 2 example 2" {
+    provide { aoc2026.Input.Text("vrvbvg") } {
+        assert part2()? == 33
+    }
+}
+
+test "part 2 example 3" {
+    provide { aoc2026.Input.Text("groovyyoyo") } {
+        assert part2()? == 55
+    }
+}
+
+test "part 2 example 4" {
+    provide { aoc2026.Input.Text("roygbvroygbvroygbv") } {
+        assert part2()? == 103
+    }
+}
