@@ -62,63 +62,48 @@ pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflo
 }
 
 pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
-
     // algorithm:
 
-    // set COUNT=0,
-    // make a "visited" set of (c1, c2) checked coords (where inserts guarantee c1 < c2)
-    // walk through the input and add each coord (col, row) to a set. and save the extents!
-    // then:
-    // for each coord c1:
-    //      for each coord c2 (c2 ≠ c1):
-    //          if visited, skip, otherwise add to visited and then:
-    //              calculate dx, dy and use that to find the next c3, c4 with same dx, dy (allowing for rotated squares)
-    //                  calculate the c3, c4 square corners, and check if they are in the set, COUNT++, otherwise: continue
-
-    // return COUNT
+    // COUNT=0
+    // read the input into a grid of booleans (no sets), and save the extents
+    // for each coord c1, in reading order:
+    //      for each coord c2 after c1 (each pair is tried exactly once, so no visited set):
+    //          dx, dy = c2 - c1; turn that side 90 degrees to get c3 = c2 + (-dy, dx), c4 = c1 + (-dy, dx)
+    //          if c3 and c4 are both '#': COUNT++
+    // each square has exactly two sides that turn into it, so it is found twice:
+    // return COUNT / 2
 
     let text = aoc2026.Input.text()
-    let coords = Set.new<(i64, i64)>()
     let all = Vec.new<(i64, i64)>()
-    // visited (c1, c2) pairs, stored as (c1.x, c1.y, c2.x, c2.y) with c1 < c2
-    let visited = Set.new<(i64, i64, i64, i64)>()
     let width: i64 = 0
     let height: i64 = 0
     for t in aoc2026.lines(text) {
         let line = text[t.0..t.1]
         for col in 0..line.len() {
             if line.byte(col) == 35 { // '#'
-                coords.insert((col.to_i64(), height))
                 all.push((col.to_i64(), height))
             }
         }
         width = std.num.max(width, line.len().to_i64())
         height += 1
     }
+    let grid = Vec.with_capacity<bool>((width * height).to_u64())
+    for _ in 0..width * height {
+        grid.push(false)
+    }
+    for i in 0..all.len() {
+        let c = all[i]
+        grid[(c.1 * width + c.0).to_u64()] = true
+    }
 
     let count: i64 = 0
     for i in 0..all.len() {
-        for j in 0..all.len() {
-            if i == j {
-                continue
-            }
-            let c1 = all[i]
+        let c1 = all[i]
+        for j in i + 1..all.len() {
             let c2 = all[j]
-
-            // if visited, skip, otherwise add to visited (smaller coord first)
-            let key = if before(c1, c2) { (c1.0, c1.1, c2.0, c2.1) } else { (c2.0, c2.1, c1.0, c1.1) }
-            if visited.contains(key) {
-                continue
-            }
-            visited.insert(key)
-
-            // calculate dx, dy and use that to find the next c3, c4 with same dx, dy
-            // (turning the c1 -> c2 side 90 degrees, which allows rotated squares)
             let dx = c2.0 - c1.0
             let dy = c2.1 - c1.1
-            let c3 = (c2.0 - dy, c2.1 + dx)
-            let c4 = (c1.0 - dy, c1.1 + dx)
-            if coords.contains(c3) && coords.contains(c4) {
+            if is_point(grid, width, height, c2.0 - dy, c2.1 + dx) && is_point(grid, width, height, c1.0 - dy, c1.1 + dx) {
                 count += 1
             }
         }
@@ -126,10 +111,81 @@ pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflo
     count / 2
 }
 
-// c1 < c2: top to bottom, then left to right.
-fn before(a: (i64, i64), b: (i64, i64)) -> bool {
-    a.1 < b.1 || (a.1 == b.1 && a.0 < b.0)
+// Is (x, y) inside the grid and a '#'?
+fn is_point(grid: [bool], width: i64, height: i64, x: i64, y: i64) -> bool {
+    x >= 0 && y >= 0 && x < width && y < height && grid[(y * width + x).to_u64()]
 }
+
+// Old part2: a set of coords plus a visited set of pairs.
+// pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+//
+//     // algorithm:
+//
+//     // set COUNT=0,
+//     // make a "visited" set of (c1, c2) checked coords (where inserts guarantee c1 < c2)
+//     // walk through the input and add each coord (col, row) to a set. and save the extents!
+//     // then:
+//     // for each coord c1:
+//     //      for each coord c2 (c2 ≠ c1):
+//     //          if visited, skip, otherwise add to visited and then:
+//     //              calculate dx, dy and use that to find the next c3, c4 with same dx, dy (allowing for rotated squares)
+//     //                  calculate the c3, c4 square corners, and check if they are in the set, COUNT++, otherwise: continue
+//
+//     // return COUNT
+//
+//     let text = aoc2026.Input.text()
+//     let coords = Set.new<(i64, i64)>()
+//     let all = Vec.new<(i64, i64)>()
+//     // visited (c1, c2) pairs, stored as (c1.x, c1.y, c2.x, c2.y) with c1 < c2
+//     let visited = Set.new<(i64, i64, i64, i64)>()
+//     let width: i64 = 0
+//     let height: i64 = 0
+//     for t in aoc2026.lines(text) {
+//         let line = text[t.0..t.1]
+//         for col in 0..line.len() {
+//             if line.byte(col) == 35 { // '#'
+//                 coords.insert((col.to_i64(), height))
+//                 all.push((col.to_i64(), height))
+//             }
+//         }
+//         width = std.num.max(width, line.len().to_i64())
+//         height += 1
+//     }
+//
+//     let count: i64 = 0
+//     for i in 0..all.len() {
+//         for j in 0..all.len() {
+//             if i == j {
+//                 continue
+//             }
+//             let c1 = all[i]
+//             let c2 = all[j]
+//
+//             // if visited, skip, otherwise add to visited (smaller coord first)
+//             let key = if before(c1, c2) { (c1.0, c1.1, c2.0, c2.1) } else { (c2.0, c2.1, c1.0, c1.1) }
+//             if visited.contains(key) {
+//                 continue
+//             }
+//             visited.insert(key)
+//
+//             // calculate dx, dy and use that to find the next c3, c4 with same dx, dy
+//             // (turning the c1 -> c2 side 90 degrees, which allows rotated squares)
+//             let dx = c2.0 - c1.0
+//             let dy = c2.1 - c1.1
+//             let c3 = (c2.0 - dy, c2.1 + dx)
+//             let c4 = (c1.0 - dy, c1.1 + dx)
+//             if coords.contains(c3) && coords.contains(c4) {
+//                 count += 1
+//             }
+//         }
+//     }
+//     count / 2
+// }
+//
+// // c1 < c2: top to bottom, then left to right.
+// fn before(a: (i64, i64), b: (i64, i64)) -> bool {
+//     a.1 < b.1 || (a.1 == b.1 && a.0 < b.0)
+// }
 
 const EXAMPLE1: str = r#"#.###
 .##.#
