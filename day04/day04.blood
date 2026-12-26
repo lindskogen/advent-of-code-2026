@@ -1,0 +1,113 @@
+namespace aoc2026.day04
+
+// cd day04 && blood run aoc2026.day04.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let text = aoc2026.read_input("day04")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    let total = 0
+    let text = aoc2026.Input.text()
+    for t in aoc2026.lines(text) {
+        let word = text[t.0..t.1]
+        total += shortest_period(word)
+    }
+    total
+}
+
+// find shortest repeating sequence including wildcards
+// "rgbrgbrgbr"
+// outer: for period of 1..len(word):
+// period, start at 1 and go to len(word) - 1
+// 
+// for each index of word:
+//  set k to index
+//  set val to word[k]
+//  until k > len(word):
+//      increment k with period
+//      check if if all word[k] are the same or '?':
+//          if not, try another period
+// 
+fn shortest_period(word: str) -> i64 {
+    // period, start at 1 and go to len(word) - 1
+    for period in 1..word.len() {
+        if period_fits(word, period) {
+            return period.to_i64()
+        }
+        // if not, try another period
+    }
+    // no period up to len(word) - 1 fits: the whole word is the period
+    word.len().to_i64()
+}
+
+// One period: every group word[index], word[index + period], ... must hold
+// the same letter, with '?' matching anything.
+fn period_fits(word: str, period: u64) -> bool {
+    for index in 0..period {
+        // set k to index, set val to word[k]
+        let k = index
+        let val = word.byte(k)
+        // until k > len(word): increment k with period
+        loop {
+            k += period
+            if k >= word.len() {
+                break
+            }
+            // check if all word[k] are the same or '?' (63)
+            let c = word.byte(k)
+            if c == 63 {
+                continue
+            }
+            if val == 63 {
+                val = c // first real letter in this group
+            } else if c != val {
+                return false
+            }
+        }
+    }
+    true
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    // join the input by removing the newlines
+    let input = aoc2026.Input.text()
+    let text = ""
+    for t in aoc2026.lines(input) {
+        text.push(input[t.0..t.1])
+    }
+    shortest_period(text)
+}
+
+const EXAMPLE: str = r#"rgbrgbrgbr
+?rv
+o??v???y
+??bg?v??
+??b?????
+???
+"#
+
+
+test "part 1 example parts" {
+    provide { aoc2026.Input.Text("rgbrgbrgbr") } { assert part1()? == 3 }
+    provide { aoc2026.Input.Text("?rv") } { assert part1()? == 2 }
+    provide { aoc2026.Input.Text("o??v???y") } { assert part1()? == 5 }
+    provide { aoc2026.Input.Text("??bg?v??") } { assert part1()? == 4 }
+    provide { aoc2026.Input.Text("??b?????") } { assert part1()? == 1 }
+    provide { aoc2026.Input.Text("???") } { assert part1()? == 1 }
+}
+
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part1()? == 16
+    }
+}
+
+test "part 2 example" {
+    provide { aoc2026.Input.Text("rro???g?g?????r???????g???yy?v?o???vb?g???y??v?or????r?o????????r??v?r") } {
+        assert part2()? == 16
+    }
+}
