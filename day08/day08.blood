@@ -46,8 +46,46 @@ fn value_after(text: str, label: str) -> str fails { std.NotFound } {
     text[at..end].clone()
 }
 
-pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
-    0
+pub fn part2() -> str needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    let text = aoc2026.Input.text()
+    let seed = value_after(text, "Seed: ")?
+    let start = std.num.parse_i64(value_after(text, "Password start: ")?)?.to_u64() + 100000000000000
+    let length = std.num.parse_i64(value_after(text, "Password length: ")?)?.to_u64()
+    password(seed, start, length)
+}
+
+// The password without building the string: look up where each of its characters came from.
+fn password(seed: str, start: u64, length: u64) -> str {
+    let out = ""
+    for k in 0..length {
+        let i = origin(seed.len(), start - 1 + k)
+        out.push(seed[i..i + 1])
+    }
+    out
+}
+
+// Every character after the seed is a copy of an earlier one, so follow the copies back
+// until we land in the seed, and return that position in the seed.
+//
+// Step n appends a block of n characters at positions [seed_len + n(n-1)/2, seed_len + n(n+1)/2).
+// The block is string[n-1 .. 2n-1] reversed, so its j-th character is a copy of string[2n-2-j].
+fn origin(seed_len: u64, pos: u64) -> u64 {
+    let p = pos
+    while p >= seed_len {
+        let q = p - seed_len
+        // the block p is in: the largest n with n(n-1)/2 <= q.
+        // n(n-1)/2 = q gives n = (1 + sqrt(1 + 8q)) / 2; the float can be off by one, so nudge it
+        let n = ((1.0 + std.f64.sqrt(1.0 + 8.0 * q.to_f64())) / 2.0).to_u64()
+        while n > 1 && n * (n - 1) / 2 > q {
+            n -= 1
+        }
+        while (n + 1) * n / 2 <= q {
+            n += 1
+        }
+        let j = q - n * (n - 1) / 2
+        p = 2 * n - 2 - j
+    }
+    p
 }
 
 const EXAMPLE: str = r#"Seed: abcde
@@ -63,6 +101,11 @@ test "part 1 example" {
 
 test "part 2 example" {
     provide { aoc2026.Input.Text(move EXAMPLE) } {
-        assert part2()? == 0
+        assert part2()? == "edebcaac"
     }
+}
+
+test "following the copies matches the simulation" {
+    // part 1 builds the string and gets dceacbed for the example
+    assert password("abcde", 60, 8) == "dceacbed"
 }
