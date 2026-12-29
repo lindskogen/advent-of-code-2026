@@ -202,9 +202,11 @@ fn Graph.shortest_path(g: Graph, from: u64, to: u64) -> Vec<u64> {
 pub fn part2() -> (i64, i64) needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
     // first, make a triangle T of points, p1, p2, p3
     // with coordinates p1=47,30 p2=29,59 p3=56,35
-    let p1: (i64, i64) = (47, 30)
-    let p2: (i64, i64) = (29, 59)
-    let p3: (i64, i64) = (56, 35)
+    locate((47, 30), (29, 59), (56, 35), "2026")?
+}
+
+// Lay the triangle p1, p2, p3 over nodes 1, 2 and 3, and return T's coordinate of the node named target_name.
+fn locate(p1: (i64, i64), p2: (i64, i64), p3: (i64, i64), target_name: str) -> (i64, i64) needs { aoc2026.Input } fails { std.NotFound } {
     //
     // calculate the dx, dy from p1 to p2 and p1 to p3
     let a = (p2.0 - p1.0, p2.1 - p1.1)
@@ -235,7 +237,7 @@ pub fn part2() -> (i64, i64) needs { aoc2026.Input } fails { std.Malformed, std.
     let origin = (g1.0 - p1.0 * step_x.0 - p1.1 * step_y.0, g1.1 - p1.0 * step_x.1 - p1.1 * step_y.1)
     //
     // then, step through the grid using this iterator and find the coord of 2026
-    let target = l.g.ids.get("2026")?
+    let target = l.g.ids.get(target_name)?
     let w = l.width.to_i64()
     let h = l.height.to_i64()
     // the grid may sit anywhere around T's (0, 0), so search far enough in every direction
@@ -283,7 +285,7 @@ test "part 1 example" {
 
 test "part 2 example" {
     provide { aoc2026.Input.Text(move EXAMPLE) } {
-        // the example has no node 2026, so part2 fails with NotFound here
-        // assert part2()? == (0, 0)
+        // place light 1 at 11,20, light 2 at 10,22 and light 3 at 12,20: light 7 ends up at 12,22
+        assert locate((11, 20), (10, 22), (12, 20), "7")? == (12, 22)
     }
 }
