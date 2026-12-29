@@ -9,64 +9,77 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.M
 }
 
 pub fn part1() -> (i64, i64) needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
-    // parse the input:
-    let defs = parse()?
-    let vars = Map.new<str, Expr>()
-    for i in 0..defs.len() {
-        vars.insert(defs[i].name.clone(), defs[i].expr.clone())
+    let p = parse()?
+    // one definition per location, the last line wins
+    let vars = Vec.filled<Option<Expr>>(p.names.len(), .None)
+    for i in 0..p.defs.len() {
+        vars[p.defs[i].0] = .Some(p.defs[i].1)
     }
-
     //  return eval(vars, SHOVEL)
-    eval(mut vars, "SHOVEL")?
+    eval(mut vars, p.ids.get("SHOVEL")?)?
 }
 
-// parse the input: every line in order (a location can be defined on more than one line)
-fn parse() -> Vec<Def> needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+// The input, with every location name turned into a number (an index into names).
+struct Parsed {
+    ids: Map<str, u64>,
+    names: Vec<str>,
+    // every line in order, as (location, Expr) (a location can be defined on more than one line)
+    defs: Vec<(u64, Expr)>,
+}
+
+// the "language" is kind of like a expression tree which we can EVAL, so separate parsing from the eval step and then write the eval function
+@derive(Copy)
+enum Expr {
+    At { x: i64, y: i64 },
+    Is { dx: i64, dy: i64, from: u64 },
+    Between { first: u64, second: u64 },
+}
+
+fn Parsed.id(mut p: Parsed, move name: str) -> u64 {
+    if p.ids.lookup(name) is .Some(id) {
+        return id
+    }
+    let id = p.names.len()
+    p.ids.insert(name.clone(), id)
+    p.names.push(move name)
+    id
+}
+
+// parse the input:
+fn parse() -> Parsed needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
     let text = aoc2026.Input.text()
-    let defs = Vec.new<Def>()
+    let p = Parsed { ids: Map.new<str, u64>(), names: Vec.new<str>(), defs: Vec.new<(u64, Expr)>() }
     for t in aoc2026.lines(text) {
         let line = text[t.0..t.1]
         //      read the location_name, one or more letters
         let name_end = line.find(" ")?
-        let name = line[0..name_end].clone()
+        let name = p.id(move line[0..name_end].clone())
         let rest = line[name_end..line.len()]
         //      find "is between", "is at" or "is" after the location name
         if rest.starts_with(" is between ") {
             //      then if "between": read location_name " and " location_name
             let args = rest[" is between ".len()..rest.len()]
             let and = args.find(" and ")?
-            let a = args[0..and].clone()
-            let b = args[and + " and ".len()..args.len()].clone()
-            defs.push(Def { name: move name, expr: .Between { a: move a, b: move b } })
+            let a = p.id(move args[0..and].clone())
+            let b = p.id(move args[and + " and ".len()..args.len()].clone())
+            p.defs.push((name, .Between { first: a, second: b }))
         } else if rest.starts_with(" is at ") {
             //          if "is at": input is done, nothing to do
             let xy = parse_coords(rest[" is at ".len()..rest.len()])?
-            defs.push(Def { name: move name, expr: .At { x: xy.0, y: xy.1 } })
+            p.defs.push((name, .At { x: xy.0, y: xy.1 }))
         } else if rest.starts_with(" is ") {
             //      then read coordinates (can also be -dx,+dy) if relative to another location
             //          if "is": read " from " location_name - and save the offset_location
             let args = rest[" is ".len()..rest.len()]
             let from = args.find(" from ")?
             let d = parse_coords(args[0..from])?
-            let offset_location = args[from + " from ".len()..args.len()].clone()
-            defs.push(Def { name: move name, expr: .Is { dx: d.0, dy: d.1, from: move offset_location } })
+            let offset_location = p.id(move args[from + " from ".len()..args.len()].clone())
+            p.defs.push((name, .Is { dx: d.0, dy: d.1, from: offset_location }))
         } else {
             fail std.Malformed { at: t.0 }
         }
     }
-    defs
-}
-
-struct Def {
-    name: str,
-    expr: Expr,
-}
-
-// the "language" is kind of like a expression tree which we can EVAL, so separate parsing from the eval step and then write the eval function
-enum Expr {
-    At { x: i64, y: i64 },
-    Is { dx: i64, dy: i64, from: str },
-    Between { a: str, b: str },
+    p
 }
 
 // "x,y" where each number may have a leading + or -
@@ -82,251 +95,202 @@ fn parse_signed(s: str) -> i64 fails { std.Malformed, std.Overflow } {
     std.num.parse_i64(s)?
 }
 
-//  with signature: fn eval(vars: Map<str, Expr>, location_to_evaluate: str) -> (i64, i64)
-fn eval(mut vars: Map<str, Expr>, location_to_evaluate: str) -> (i64, i64) fails { std.NotFound } {
+fn eval(mut vars: Vec<Option<Expr>>, location_to_evaluate: u64) -> (i64, i64) fails { std.NotFound } {
     //      in eval we lookup the Expr and evaluate it:
-    let e = vars.get(location_to_evaluate)?
+    let .Some(e) = vars[location_to_evaluate] else {
+        fail std.NotFound {}
+    }
     let xy = match e {
         // just return the coords
         .At { x, y } => return (x, y),
         // recurse eval(vars, offset_location), then apply the offset
-        .Is { dx, dy, from } => {
-            let o = eval(mut vars, from)?
-            (o.0 + dx, o.1 + dy)
-        },
+        .Is { dx, dy, from } => plus(eval(mut vars, from)?, (dx, dy)),
         // recurse both a and b, then find the halfway point
-        .Between { a, b } => {
-            let pa = eval(mut vars, a)?
-            let pb = eval(mut vars, b)?
-            ((pa.0 + pb.0) / 2, (pa.1 + pb.1) / 2)
-        },
+        .Between { first, second } => half(plus(eval(mut vars, first)?, eval(mut vars, second)?)),
     }
-    // update the vars map, and return
-    vars.insert(location_to_evaluate.clone(), .At { x: xy.0, y: xy.1 })
+    // update the vars, and return
+    vars[location_to_evaluate] = .Some(.At { x: xy.0, y: xy.1 })
     xy
 }
 
+fn plus(a: (i64, i64), b: (i64, i64)) -> (i64, i64) {
+    (a.0 + b.0, a.1 + b.1)
+}
+
+fn minus(a: (i64, i64), b: (i64, i64)) -> (i64, i64) {
+    (a.0 - b.0, a.1 - b.1)
+}
+
+fn half(a: (i64, i64)) -> (i64, i64) {
+    (a.0 / 2, a.1 / 2)
+}
+
+fn double(a: (i64, i64)) -> (i64, i64) {
+    (2 * a.0, 2 * a.1)
+}
+
+// X is only on the RHS, and so are many other locations, and no single line pins them down.
+// So first merge every location that is tied to another one into "root + offset":
+//      K is d from F                                       => K is F + d
+//      K1 and K2 both between A and B                      => K2 is K1 + half the difference in their offsets
+//      K between A and B, and K between A and C            => C is B, shifted by the offset differences
+// That folds in all the "from" lines. Then evaluate the roots from the "at" and "between" lines,
+// with reverse mappings (A from K and B) so that a location on the RHS can be found too.
 pub fn part2() -> (i64, i64) needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
-    let defs = parse()?
-    // so for part2 we should reuse the parse tree from part1
-    // 
-    // but we need to find "X", and "X" is only on the RHS.
-    // 
-    // lets find the element with X on the RHS, and then evaluate that.
-    
-    // fn find_x(vars) -> str
-    // for k, v in vars {
-    //      match (v) {
-    //           .Is { dx, dy, from } => {
-    //               if from == "X" {
-    //                  return k
-    //               }
-    //           }
-    //          .Between { a, b } => {
-    //              if a == "X" || b == "X" {
-    //                  return k
-    //              }
-    //          }
-    //      }
-    // }
-    // 
-    // 
-    // then we evaluate k
-    // 
-    // then reverse-eval k to get k_loc
-    // 
-    // if vars[k] is dx, dy from X => we add -dx and -dy to k_loc to get x_loc
-    // if vars[k] if between X and b, we need to evaluate b first, then add the distance to k_loc to get x_loc
-    // 
-    // 
-    // then return x_loc
+    let p = parse()?
+    let count = p.names.len()
 
-    // in-between step: merge locations. After merging, every location is "root + offset",
-    // and all the "from" lines are folded into the merge.
-    let parent = merge(defs)
+    // every location starts as its own root, at offset 0 from itself
+    let parent = Vec.with_capacity<u64>(count)
+    for i in 0..count {
+        parent.push(i)
+    }
+    let offset = Vec.filled<(i64, i64)>(count, (0, 0))
+    merge(p.defs, mut parent, mut offset)
+    // point every location straight at its root, so parent is the root and offset is from the root
+    for i in 0..count {
+        let _ = root(mut parent, mut offset, i)
+    }
 
-    // rewrite the remaining lines in terms of the roots, and add reverse mappings for the RHS
-    let vars = Map.new<str, Vec<Rel>>()
-    for i in 0..defs.len() {
-        let k = rep(parent, defs[i].name)
-        match defs[i].expr.clone() {
-            .At { x, y } => add(mut vars, k.0.clone(), .At { x: x - k.1.0, y: y - k.1.1 }),
+    // for each root, the lines that can pin it down: its "at" lines, and every "between" line it is in
+    let lines = Vec.filled<Vec<u64>>(count, Vec.new<u64>())
+    for i in 0..p.defs.len() {
+        match p.defs[i].1 {
+            .At { x, y } => lines[parent[p.defs[i].0]].push(i),
             .Is { dx, dy, from } => {}, // already part of the merge
-            .Between { a, b } => {
-                let ra = rep(parent, a)
-                let rb = rep(parent, b)
-                add(mut vars, k.0.clone(), .Mid { a: ra.0.clone(), ao: ra.1, b: rb.0.clone(), bo: rb.1, ko: k.1 })
-                add(mut vars, ra.0.clone(), .Far { center: k.0.clone(), co: k.1, other: rb.0.clone(), oo: rb.1, ko: ra.1 })
-                add(mut vars, rb.0.clone(), .Far { center: k.0.clone(), co: k.1, other: ra.0.clone(), oo: ra.1, ko: rb.1 })
+            .Between { first, second } => {
+                lines[parent[p.defs[i].0]].push(i)
+                lines[parent[first]].push(i)
+                lines[parent[second]].push(i)
             },
         }
     }
 
-    let x = rep(parent, "X")
-    let known = Map.new<str, (i64, i64)>()
-    let busy = Set.new<str>()
-    let root = eval_any(vars, mut known, mut busy, x.0) ?? fail std.NotFound {}
-    (root.0 + x.1.0, root.1 + x.1.1)
+    let known = Vec.filled<Option<(i64, i64)>>(count, .None)
+    let busy = Vec.filled<bool>(count, false)
+    locate(p.defs, parent, offset, lines, mut known, mut busy, p.ids.get("X")?) ?? fail std.NotFound {}
 }
 
-// A merged location: its position is the position of `to` plus off.
-struct Link {
-    to: str,
-    off: (i64, i64),
-}
-
-// Follow the links to the root: returns the root's name and this location's offset from it.
-fn rep(parent: Map<str, Link>, name: str) -> (str, (i64, i64)) {
-    let n = name.clone()
-    let off: (i64, i64) = (0, 0)
-    while parent.lookup(n) is .Some(l) {
-        off = (off.0 + l.off.0, off.1 + l.off.1)
-        n = l.to
+// The root of n. Also points n (and everything on the way) straight at the root,
+// so offset[n] is n's offset from its root afterwards.
+fn root(mut parent: Vec<u64>, mut offset: Vec<(i64, i64)>, n: u64) -> u64 {
+    let up = parent[n]
+    if up == n {
+        return n
     }
-    (n, off)
+    let r = root(mut parent, mut offset, up)
+    offset[n] = plus(offset[n], offset[up])
+    parent[n] = r
+    r
 }
 
 // Record that a is at b + d. Returns true if that merged two different roots.
-fn union(mut parent: Map<str, Link>, a: str, b: str, d: (i64, i64)) -> bool {
-    let ra = rep(parent, a)
-    let rb = rep(parent, b)
-    if ra.0 == rb.0 {
+fn union(mut parent: Vec<u64>, mut offset: Vec<(i64, i64)>, a: u64, b: u64, d: (i64, i64)) -> bool {
+    let ra = root(mut parent, mut offset, a)
+    let rb = root(mut parent, mut offset, b)
+    if ra == rb {
         return false
     }
-    // ra + ra.off = rb + rb.off + d
-    parent.insert(ra.0.clone(), Link { to: rb.0.clone(), off: (rb.1.0 + d.0 - ra.1.0, rb.1.1 + d.1 - ra.1.1) })
+    // ra + offset[a] = rb + offset[b] + d
+    offset[ra] = minus(plus(offset[b], d), offset[a])
+    parent[ra] = rb
     true
 }
 
-// A line seen earlier in this round of merging, with the offsets it had then.
-struct Seen {
-    name: str,
-    o1: (i64, i64),
-    o2: (i64, i64),
-}
-
-// Merge locations, with offsets:
-//      K is d from F                                       => K is at F + d
-//      K1 and K2 are both between A and B                  => K2 is at K1 + half the difference in their offsets
-//      K is between A and B, and K is between A and C      => C is at B, shifted by the offset differences
-// Merging can make more lines line up, so repeat until nothing new merges.
-fn merge(defs: Vec<Def>) -> Map<str, Link> {
-    let parent = Map.new<str, Link>()
+fn merge(defs: Vec<(u64, Expr)>, mut parent: Vec<u64>, mut offset: Vec<(i64, i64)>) {
+    // the "from" lines only need merging once
+    for i in 0..defs.len() {
+        if defs[i].1 is .Is { dx, dy, from } {
+            let _ = union(mut parent, mut offset, defs[i].0, from, (dx, dy))
+        }
+    }
+    // merging can make more "between" lines line up, so repeat until nothing new merges
     let changed = true
     while changed {
         changed = false
-        // "rA rB" -> the K between them, and the sum of A's and B's offsets
-        let pairs = Map.new<str, Seen>()
-        // "rK rA" -> the other endpoint, and K's and A's offsets
-        let shared = Map.new<str, Seen>()
+        // (rA, rB) -> the K between them, and the sum of A's and B's offsets
+        let pairs = Map.new<(u64, u64), (u64, (i64, i64))>()
+        // (rK, rA) -> the other end B, and K's and A's offsets
+        let shared = Map.new<(u64, u64), (u64, (i64, i64), (i64, i64))>()
         for i in 0..defs.len() {
-            let name = defs[i].name.clone()
-            match defs[i].expr.clone() {
-                .Is { dx, dy, from } => {
-                    if union(mut parent, name, from, (dx, dy)) {
-                        changed = true
-                    }
-                },
-                .Between { a, b } => {
-                    let rk = rep(parent, name)
-                    let ra = rep(parent, a)
-                    let rb = rep(parent, b)
-                    let sum = (ra.1.0 + rb.1.0, ra.1.1 + rb.1.1)
-                    let nk = rk.0.clone()
-                    let na = ra.0.clone()
-                    let nb = rb.0.clone()
-                    if same_pair(mut parent, mut pairs, "$na $nb", name, sum) {
-                        changed = true
-                    }
-                    if same_pair(mut parent, mut pairs, "$nb $na", name, sum) {
-                        changed = true
-                    }
-                    if same_end(mut parent, mut shared, "$nk $na", b, rk.1, ra.1) {
-                        changed = true
-                    }
-                    if same_end(mut parent, mut shared, "$nk $nb", a, rk.1, rb.1) {
-                        changed = true
-                    }
-                },
-                _ => {},
+            let .Between { first, second } = defs[i].1 else {
+                continue
+            }
+            let k = defs[i].0
+            let rk = root(mut parent, mut offset, k)
+            let ra = root(mut parent, mut offset, first)
+            let rb = root(mut parent, mut offset, second)
+            let ko = offset[k]
+            let ao = offset[first]
+            let bo = offset[second]
+            // K = (rA + rB + sum) / 2, so K2 = K1 + (sum2 - sum1) / 2
+            let sum = plus(ao, bo)
+            let pair = if ra < rb { (ra, rb) } else { (rb, ra) }
+            if pairs.lookup(pair) is .Some(seen) {
+                if union(mut parent, mut offset, k, seen.0, half(minus(sum, seen.1))) {
+                    changed = true
+                }
+            } else {
+                pairs.insert(pair, (k, sum))
+            }
+            // 2K = A + B, so C = B1 + 2 * (K2 off - K1 off) - (A2 off - A1 off), from both ends
+            if same_end(mut parent, mut offset, mut shared, (rk, ra), second, ko, ao) {
+                changed = true
+            }
+            if same_end(mut parent, mut offset, mut shared, (rk, rb), first, ko, bo) {
+                changed = true
             }
         }
     }
-    parent
 }
 
-// K = (A + B) / 2 for two lines with the same A and B roots:
-// K = (rA + rB + sum) / 2, so K2 = K1 + (sum2 - sum1) / 2
-fn same_pair(mut parent: Map<str, Link>, mut pairs: Map<str, Seen>, move key: str, k: str, sum: (i64, i64)) -> bool {
-    if pairs.lookup(key) is .Some(s) {
-        return union(mut parent, k, s.name, ((sum.0 - s.o1.0) / 2, (sum.1 - s.o1.1) / 2))
+fn same_end(mut parent: Vec<u64>, mut offset: Vec<(i64, i64)>, mut shared: Map<(u64, u64), (u64, (i64, i64), (i64, i64))>, key: (u64, u64), other: u64, ko: (i64, i64), ao: (i64, i64)) -> bool {
+    if shared.lookup(key) is .Some(seen) {
+        return union(mut parent, mut offset, other, seen.0, minus(double(minus(ko, seen.1)), minus(ao, seen.2)))
     }
-    pairs.insert(move key, Seen { name: k.clone(), o1: sum, o2: (0, 0) })
+    shared.insert(key, (other, ko, ao))
     false
 }
 
-// 2K = A + B for two lines with the same K and A roots, the other ends B1 and C:
-// C = B1 + 2 * (K2 offset - K1 offset) - (A2 offset - A1 offset)
-fn same_end(mut parent: Map<str, Link>, mut shared: Map<str, Seen>, move key: str, other: str, ko: (i64, i64), ao: (i64, i64)) -> bool {
-    if shared.lookup(key) is .Some(s) {
-        let d = (2 * (ko.0 - s.o1.0) - (ao.0 - s.o2.0), 2 * (ko.1 - s.o1.1) - (ao.1 - s.o2.1))
-        return union(mut parent, other, s.name, d)
+// Where location n is: its root's position plus its offset. A root can be pinned down by any of
+// its lines, so try them in order and use the first that works: an "at" line, the midpoint of a
+// "between" line, or the reverse of one (A = 2K - B). A line that needs a root we are already
+// in the middle of evaluating (busy) would loop forever, so it is skipped.
+fn locate(defs: Vec<(u64, Expr)>, parent: Vec<u64>, offset: Vec<(i64, i64)>, lines: Vec<Vec<u64>>, mut known: Vec<Option<(i64, i64)>>, mut busy: Vec<bool>, n: u64) -> Option<(i64, i64)> {
+    let r = parent[n]
+    if known[r] is .Some(xy) {
+        return .Some(plus(xy, offset[n]))
     }
-    shared.insert(move key, Seen { name: other.clone(), o1: ko, o2: ao })
-    false
-}
-
-// A line about a root, after merging (every location is root + offset):
-enum Rel {
-    // the root is at x,y
-    At { x: i64, y: i64 },
-    // root + ko = ((a + ao) + (b + bo)) / 2
-    Mid { a: str, ao: (i64, i64), b: str, bo: (i64, i64), ko: (i64, i64) },
-    // reverse of Mid: root + ko = 2 * (center + co) - (other + oo)
-    Far { center: str, co: (i64, i64), other: str, oo: (i64, i64), ko: (i64, i64) },
-}
-
-fn add(mut vars: Map<str, Vec<Rel>>, move name: str, move r: Rel) {
-    let list = vars.lookup(name) ?? Vec.new<Rel>()
-    list.push(move r)
-    vars.insert(move name, move list)
-}
-
-// Like eval, but a root can have several definitions: try them in order and use the first
-// that works. A definition that needs a root we are already in the middle of evaluating
-// (busy) would loop forever, so it is skipped.
-fn eval_any(vars: Map<str, Vec<Rel>>, mut known: Map<str, (i64, i64)>, mut busy: Set<str>, name: str) -> Option<(i64, i64)> {
-    if known.lookup(name) is .Some(xy) {
-        return .Some(xy)
-    }
-    if busy.contains(name) {
+    if busy[r] {
         return .None
     }
-    let options = vars.lookup(name) ?? Vec.new<Rel>()
-    busy.insert(name.clone())
-    let result: Option<(i64, i64)> = .None
+    busy[r] = true
+    let options = lines[r].view_of()
     for i in 0..options.len() {
-        let r: Option<(i64, i64)> = match options[i].clone() {
-            .At { x, y } => .Some((x, y)),
-            .Mid { a, ao, b, bo, ko } => {
-                if eval_any(vars, mut known, mut busy, a) is .Some(pa) && eval_any(vars, mut known, mut busy, b) is .Some(pb) {
-                    .Some(((pa.0 + ao.0 + pb.0 + bo.0) / 2 - ko.0, (pa.1 + ao.1 + pb.1 + bo.1) / 2 - ko.1))
+        let k = defs[options[i]].0
+        // the location of this line that is on root r, and its position, if the rest can be found
+        let found: Option<(u64, (i64, i64))> = match defs[options[i]].1 {
+            .At { x, y } => .Some((k, (x, y))),
+            .Between { first, second } => {
+                // K = (A + B) / 2, A = 2K - B, B = 2K - A
+                let target = if parent[k] == r { k } else if parent[first] == r { first } else { second }
+                let one = if target == k { first } else { k }
+                let two = if target == second { first } else { second }
+                if locate(defs, parent, offset, lines, mut known, mut busy, one) is .Some(p1) && locate(defs, parent, offset, lines, mut known, mut busy, two) is .Some(p2) {
+                    .Some((target, if target == k { half(plus(p1, p2)) } else { minus(double(p1), p2) }))
                 } else { .None }
             },
-            .Far { center, co, other, oo, ko } => {
-                if eval_any(vars, mut known, mut busy, center) is .Some(c) && eval_any(vars, mut known, mut busy, other) is .Some(o) {
-                    .Some((2 * (c.0 + co.0) - (o.0 + oo.0) - ko.0, 2 * (c.1 + co.1) - (o.1 + oo.1) - ko.1))
-                } else { .None }
-            },
+            _ => .None,
         }
-        if r is .Some(xy) {
-            known.insert(name.clone(), xy)
-            result = .Some(xy)
-            break
+        if found is .Some(f) {
+            let rxy = minus(f.1, offset[f.0])
+            known[r] = .Some(rxy)
+            busy[r] = false
+            return .Some(plus(rxy, offset[n]))
         }
     }
-    busy.remove(name)
-    result
+    busy[r] = false
+    .None
 }
 
 const EXAMPLE: str = r#"A is at 10606,13707
