@@ -1,0 +1,212 @@
+namespace aoc2026.day06
+
+// cd day06 && blood run aoc2026.day06.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound } {
+    let text = aoc2026.read_input("day06")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    // parse input, read line by line and split each line by dash "-" first. then by comma ","
+    //      each line looks like "A-B,C,D" and describes a mapping between A-B and A-C and A-D
+    //      from this line we should create an adjencency diagram and add edges between the nodes.
+    let text = aoc2026.Input.text()
+    let g = Graph.new()
+    for t in aoc2026.lines(text) {
+        let line = text[t.0..t.1]
+        let dash = line.find("-")?
+        let a = g.node(move line[0..dash].clone())
+        // then split the rest by comma
+        let start = dash + 1
+        while start <= line.len() {
+            let end = line.find_from(",", start) ?? line.len()
+            let b = g.node(move line[start..end].clone())
+            g.edge(a, b)
+            start = end + 1
+        }
+    }
+    //
+    // when this is parsed, we should find the 4 nodes with just 2 neighbors, they are the corners.
+    let corners = Vec.new<u64>()
+    for n in 0..g.adj.len() {
+        if g.adj[n].len() == 2 {
+            corners.push(n)
+        }
+    }
+    if corners.len() != 4 {
+        fail std.NotFound {}
+    }
+
+    // then we find the shortest path between all the corners to determine which is the opposite corners.
+    // From the first corner, the opposite corner is the one furthest away; the other two are its neighbours.
+    let c0 = corners[0]
+    let paths = Vec.new<Vec<u64>>()
+    for i in 1..4 {
+        paths.push(g.shortest_path(c0, corners[i]))
+    }
+    let far = 0
+    for i in 1..3 {
+        if paths[i].len() > paths[far].len() {
+            far = i
+        }
+    }
+    let opposite = corners[far + 1]
+    let sides = Vec.new<u64>() // indexes into paths of the two adjacent corners
+    for i in 0..3 {
+        if i != far {
+            sides.push(i)
+        }
+    }
+    let top = paths[sides[0]].clone()  // c0 -> corner a, along the top row
+    let left = paths[sides[1]].clone() // c0 -> corner b, down the left column
+    let a = top[top.len() - 1]
+    let b = left[left.len() - 1]
+    let right = g.shortest_path(a, opposite)  // a -> opposite, down the right column
+    let bottom = g.shortest_path(b, opposite) // b -> opposite, along the bottom row
+
+    //
+    // then we make a NxM grid where we lay out the nodes.
+    let width = top.len()
+    let height = left.len()
+    let none: u64 = 18446744073709551615 // empty cell
+    let grid = Vec.with_capacity<u64>(width * height)
+    for _ in 0..width * height {
+        grid.push(none)
+    }
+    // start with placing the four corners, and then put the nodes on the path between the corner nodes as the sides of the grid
+    let placed = Vec.with_capacity<bool>(g.adj.len())
+    for _ in 0..g.adj.len() {
+        placed.push(false)
+    }
+    for x in 0..top.len() {
+        grid[x] = top[x]
+        placed[top[x]] = true
+    }
+    for y in 0..left.len() {
+        grid[y * width] = left[y]
+        placed[left[y]] = true
+    }
+    for y in 0..right.len() {
+        grid[y * width + width - 1] = right[y]
+        placed[right[y]] = true
+    }
+    for x in 0..bottom.len() {
+        grid[(height - 1) * width + x] = bottom[x]
+        placed[bottom[x]] = true
+    }
+
+    // work line by line and find the adjacent node to both the x-1 and y-1 neighbor, insert in the grid
+    // (the up-left diagonal is also next to both, but it's already placed, so take the unplaced one)
+    for y in 1..height - 1 {
+        for x in 1..width - 1 {
+            let left_n = grid[y * width + x - 1]
+            let up_n = grid[(y - 1) * width + x]
+            if left_n == none || up_n == none {
+                continue
+            }
+            let ns = g.adj[left_n].view_of()
+            for i in 0..ns.len() {
+                let n = ns[i]
+                if !placed[n] && g.adj[up_n].contains(n) {
+                    grid[y * width + x] = n
+                    placed[n] = true
+                    break
+                }
+            }
+        }
+    }
+
+    // the center node
+    let center = grid[(height / 2) * width + width / 2]
+    std.num.parse_i64(g.names[center])?
+}
+
+// Nodes get an index the first time their name is seen.
+struct Graph {
+    ids: Map<str, u64>,
+    names: Vec<str>,
+    adj: Vec<Vec<u64>>,
+}
+
+fn Graph.new() -> Graph {
+    Graph { ids: Map.new<str, u64>(), names: Vec.new<str>(), adj: Vec.new<Vec<u64>>() }
+}
+
+fn Graph.node(mut g: Graph, move name: str) -> u64 {
+    if g.ids.lookup(name) is .Some(id) {
+        return id
+    }
+    let id = g.names.len()
+    g.ids.insert(name.clone(), id)
+    g.names.push(move name)
+    g.adj.push(Vec.new<u64>())
+    id
+}
+
+fn Graph.edge(mut g: Graph, a: u64, b: u64) {
+    g.adj[a].push(b)
+    g.adj[b].push(a)
+}
+
+// Breadth-first search; returns the nodes on a shortest path, from first to last.
+fn Graph.shortest_path(g: Graph, from: u64, to: u64) -> Vec<u64> {
+    let none: u64 = 18446744073709551615
+    let parent = Vec.with_capacity<u64>(g.adj.len())
+    for _ in 0..g.adj.len() {
+        parent.push(none)
+    }
+    let queue = Vec.new<u64>()
+    queue.push(from)
+    parent[from] = from
+    let head: u64 = 0
+    while head < queue.len() {
+        let n = queue[head]
+        head += 1
+        if n == to {
+            break
+        }
+        let ns = g.adj[n].view_of()
+        for i in 0..ns.len() {
+            if parent[ns[i]] == none {
+                parent[ns[i]] = n
+                queue.push(ns[i])
+            }
+        }
+    }
+    let path = Vec.new<u64>()
+    let n = to
+    while n != from {
+        path.push(n)
+        n = parent[n]
+    }
+    path.push(from)
+    path.reverse()
+    path
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    0
+}
+
+const EXAMPLE: str = r#"7-8
+6-9,8
+1-4,6
+5-7,6,2
+9-2,4
+3-1
+8-3
+"#
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part1()? == 6
+    }
+}
+
+test "part 2 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part2()? == 0
+    }
+}
