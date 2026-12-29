@@ -1,0 +1,198 @@
+namespace aoc2026.day05
+
+// cd day05 && blood run aoc2026.day05.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound } {
+    let text = aoc2026.read_input("day05")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+@derive(Copy)
+enum Button {
+    Bksp,
+    Oct,
+    Map { from: i64, to: i64 },
+    Mul { by: i64 },
+    Div { by: i64 },
+    Digit { d: i64 },
+}
+
+pub fn part1() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    let total = 0
+    let text = aoc2026.Input.text()
+
+    // make an empty set of solutions
+    let solutions = Set.new<i64>()
+
+    // 1. parse each button of the input.
+    let buttons = parse_buttons(text)?
+
+    // 2. generate each combination of at most three presses
+    //    (1, 2 or 3 presses, in order, a button may repeat)
+    // 3. simulate!
+    //      set intial state to 0
+    //      after every simulation we add the state to the set
+    for i in 0..buttons.len() {
+        let one = press(0, buttons[i])
+        solutions.insert(one)
+        for j in 0..buttons.len() {
+            let two = press(one, buttons[j])
+            solutions.insert(two)
+            for k in 0..buttons.len() {
+                let three = press(two, buttons[k])
+                solutions.insert(three)
+            }
+        }
+    }
+
+    // 4. return the sum of all the values in the set
+    let values = solutions.items_view()
+    for i in 0..values.len() {
+        total += values[i]
+    }
+    total
+}
+
+// 1. parse each button of the input (shared by part 1 and part 2).
+fn parse_buttons(text: str) -> Vec<Button> fails { std.Malformed, std.Overflow, std.NotFound } {
+    let buttons = Vec.new<Button>()
+    for t in aoc2026.words(text) {
+        //      tokenize by removing [, ], and whitespace
+        let start = t.0
+        let end = t.1
+        if text.byte(start) == 91 { start += 1 } // '['
+        if end > start && text.byte(end - 1) == 93 { end -= 1 } // ']'
+        let tok = text[start..end]
+
+        //      then, if eq "bksp" or "oct", handle those cases first,
+        if tok == "bksp" {
+            buttons.push(.Bksp)
+        } else if tok == "oct" {
+            buttons.push(.Oct)
+        //          otherwise check length and find x->y mapping button
+        } else if tok.len() >= 4 && tok.contains("->") {
+            let arrow = tok.find("->")?
+            let from = std.num.parse_i64(tok[0..arrow])?
+            let to = std.num.parse_i64(tok[arrow + 2..tok.len()])?
+            buttons.push(.Map { from, to })
+        //          then find * or / prefixed digits, and lastly single digits
+        } else if tok.byte(0) == 42 { // '*'
+            buttons.push(.Mul { by: std.num.parse_i64(tok[1..tok.len()])? })
+        } else if tok.byte(0) == 47 { // '/'
+            buttons.push(.Div { by: std.num.parse_i64(tok[1..tok.len()])? })
+        } else {
+            buttons.push(.Digit { d: std.num.parse_i64(tok)? })
+        }
+    }
+    buttons
+}
+
+//      we should be able to do everything in integer representation
+fn press(state: i64, button: Button) -> i64 {
+    match button {
+        //      bksp is just / 10
+        .Bksp => state / 10
+        //      oct is "reintepret as octal": write the number in base 8, read those digits as decimal
+        .Oct => {
+            let n = state
+            let value: i64 = 0
+            let place: i64 = 1
+            while n != 0 {
+                value += (n % 8) * place // octal digit
+                place *= 10              // ...written as a decimal digit
+                n /= 8
+            }
+            value
+        }
+        //      *A and /A is multiplication or division by A
+        .Mul { by } => state * by
+        .Div { by } => state / by
+        //      the single digit key is *10 + A
+        .Digit { d } => state * 10 + d
+        //      mapping is harder. we need to find the difference between A and B in the A->B syntax,
+        .Map { from, to } => {
+            // special case: a state of 0 is the single digit 0, which the loop below never sees
+            if state == 0 && from == 0 {
+                return to
+            }
+            //          set "tens" to 0,
+            //          set "value" to 0,
+            let tens: u64 = 0
+            let value: i64 = 0
+            let n = state
+            //          then check the single digits place if it matches with A, if so, add B*Math.pow(tens) to value
+            //              then divide by ten, and add 1 to tens
+            //          until the number is 0
+            while n != 0 {
+                if n % 10 == from {
+                    value += (to - from) * pow10(tens) // the difference replaces digit A with B
+                }
+                n /= 10
+                tens += 1
+            }
+            //          then add the number to the state
+            state + value
+        }
+    }
+}
+
+fn pow10(e: u64) -> i64 {
+    let r: i64 = 1
+    for _ in 0..e {
+        r *= 10
+    }
+    r
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    let text = aoc2026.Input.text()
+    // reuse the parsing and the state + button => state step from part 1
+    let buttons = parse_buttons(text)?
+
+    // full graph search: start from state 0
+    let visited = Set.new<i64>()
+    let next = Vec.new<i64>() // "next edges to explore"
+    visited.insert(0)
+    next.push(0)
+
+    // keep working until all states have been visited
+    while !next.is_empty() {
+        let state = next.pop()?
+        // explore every button from that state
+        for i in 0..buttons.len() {
+            let new_state = press(state, buttons[i])
+            // more than 4 digits: the button input is rejected
+            if new_state > 9999 {
+                continue
+            }
+            // add new states to the visited set, and to the states to explore
+            if visited.insert(new_state) {
+                next.push(new_state)
+            }
+        }
+    }
+
+    // return the sum of the visited states, like in part 1
+    let total: i64 = 0
+    let values = visited.items_view()
+    for i in 0..values.len() {
+        total += values[i]
+    }
+    total
+}
+
+const EXAMPLE: str = r#"[9] [*9] [/2] [1->9] [oct] [bksp]
+"#
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part1()? == 4268
+    }
+}
+
+test "part 2 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part2()? == 35332647
+    }
+}
