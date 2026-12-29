@@ -1,0 +1,68 @@
+namespace aoc2026.day08
+
+// cd day08 && blood run aoc2026.day08.main   (reads ./input)
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound } {
+    let text = aoc2026.read_input("day08")?
+    provide { aoc2026.Input.Text(move text) } {
+        aoc2026.print_answers(part1()?, part2()?)?
+    }
+}
+
+pub fn part1() -> str needs { aoc2026.Input } fails { std.Malformed, std.Overflow, std.NotFound } {
+    // first, parse Seed: xxxx (string)
+    // start: xx (i64)
+    // length: xx (i64)
+    let text = aoc2026.Input.text()
+    let seed = value_after(text, "Seed: ")?
+    let start = std.num.parse_i64(value_after(text, "Password start: ")?)?.to_u64()
+    let length = std.num.parse_i64(value_after(text, "Password length: ")?)?.to_u64()
+
+    // then set up a string which can grow.
+    let s = seed.clone()
+    // the stop condition for the simulation is when the string is start + length characters long (start is 1 indexed)
+    let n: u64 = 1
+    while s.len() < start + length {
+        // First: N=1, we start at string[0] and copy one char (in reverse order) to the end of the string
+        // then N=2, we start at string[1] and copy 2 chars in reverse order to the end of the string
+        // then N=3, we start at string[2] and copy 3 chars in reverse order to the end of the string
+        //  -- for the generic N: we start at string[N-1] and copy N chars in reverse order to the end of the string
+        let i = n - 1 + n
+        while i > n - 1 {
+            i -= 1
+            let c = s[i..i + 1].clone()
+            s.push(c)
+        }
+        n += 1
+    }
+
+    // then return the string[start-1...length]
+    s[start - 1..start - 1 + length].clone()
+}
+
+// The rest of the line that starts with label.
+fn value_after(text: str, label: str) -> str fails { std.NotFound } {
+    let at = text.find(label)? + label.len()
+    let end = text.find_from("\n", at) ?? text.len()
+    text[at..end].clone()
+}
+
+pub fn part2() -> i64 needs { aoc2026.Input } fails { std.Malformed, std.Overflow } {
+    0
+}
+
+const EXAMPLE: str = r#"Seed: abcde
+Password start: 60
+Password length: 8
+"#
+
+test "part 1 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part1()? == "dceacbed"
+    }
+}
+
+test "part 2 example" {
+    provide { aoc2026.Input.Text(move EXAMPLE) } {
+        assert part2()? == 0
+    }
+}
